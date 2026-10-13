@@ -14,3 +14,11 @@
 - [[CI CD Pipelines]]
 - [[Cost and Free Tiers]]
 - [[Decisions Log]]
+
+**Local setup**
+- [[Local Development]]
+- [[Local Tools]]
+- [[Running Locally]]
+- [[Mock Cloud Environments]]
+- [[Testing Scenarios]]
+- [[Troubleshooting]]

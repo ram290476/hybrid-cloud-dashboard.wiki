@@ -26,6 +26,17 @@ The shared static UI ([`frontend/`](https://github.com/ram290476/hybrid-cloud-da
 | [[Cost and Free Tiers]] | Verified free allowances and what is paid |
 | [[Decisions Log]] | D-1 to D-6, D-native, open items |
 
+## Local setup (Mac)
+
+| Page | What it covers |
+|---|---|
+| [[Local Development]] | Overview of developing locally on the Mac |
+| [[Local Tools]] | Tools installed on the Mac and what each is for |
+| [[Running Locally]] | Running the app as plain processes and in the kind cluster |
+| [[Mock Cloud Environments]] | Emulators standing in for AWS, Azure and GCP |
+| [[Testing Scenarios]] | Routing, blue/green, outage and sync tests |
+| [[Troubleshooting]] | Common local problems and fixes |
+
 ## Status
 
 Draft PR #1 is code plus validate-only infrastructure. No cloud account has been deployed to. Every account id, token, and hostname in the repo is a placeholder. Where the design and the code differ, each page says which is which; "planned" means it is in the design document but not yet in the code.
