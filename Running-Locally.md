@@ -5,8 +5,9 @@ There are two ways to run the whole system on the Mac. Both use the same code an
 | | Mode A: `make demo` | Mode B: kind + Tilt |
 | --- | --- | --- |
 | Runs as | Four local processes | Containers in the kind cluster `hcd` |
-| Stores | In-memory fixtures only (no emulators) | The six emulators in namespace `hcd-deps` |
+| Stores | In-memory fixtures only (no emulators) | The six emulators in namespace `hcd-deps` (SeaweedFS replaces MinIO) |
 | Needs | Go, Python venv with deps, .NET 10 SDK (optional) | OrbStack, kind, kubectl, helm, tilt (+ Python for seeding) |
+| Open | http://127.0.0.1:8080/ and `/hybrid.html` | http://127.0.0.1:8088/ and `/hybrid.html` (Envoy Gateway) |
 | Start time | Seconds | Minutes (image builds, emulator pulls) |
 | Good for | UI work, facade policy experiments, quick checks | Emulator code paths, blue/green, sync, outage drills |
 
@@ -62,11 +63,15 @@ lsof -tiTCP:8080-8083 -sTCP:LISTEN | xargs kill
 
 ## Mode B: kind cluster + Tilt
 
+Current flow as of integration branch `cursor/hybrid-cloud-v2-4a4d` @ `e37e494` (21 Oct 2026). Order matters: **seed only after Tilt has created the emulator pods**.
+
 ### 0. Prerequisites
 
 ```bash
 open -a OrbStack
 docker context show        # orbstack
+cd ~/src/hybrid-cloud-dashboard
+source backends/python-aws/.venv/bin/activate   # Python 3.13 venv (see [[Local Tools]]); make local-seed needs boto3
 ```
 
 ### 1. Create the cluster (`make cluster-up`)
@@ -75,103 +80,112 @@ docker context show        # orbstack
 make cluster-up
 ```
 
-This runs, in order ([`Makefile`](https://github.com/ram290476/hybrid-cloud-dashboard/blob/cursor/hybrid-cloud-v2-4a4d/Makefile)):
+Safe to re-run (PR #8). In order ([`Makefile`](https://github.com/ram290476/hybrid-cloud-dashboard/blob/cursor/hybrid-cloud-v2-4a4d/Makefile)):
 
-1. `kind create cluster --name hcd --config deploy/local/kind-config.yaml` (host ports 80 and 443 mapped to the node).
-2. Starts or creates the registry container `kind-registry` (`registry:2`, host port **5001** → 5000) and connects it to the `kind` network.
-3. `helm install eg oci://docker.io/envoyproxy/gateway-helm -n envoy-gateway-system --create-namespace` (Envoy Gateway).
-4. `kubectl apply -k deploy/overlays/local`: namespaces `hcd-deps` (emulators), `hcd` (apps), `observability` (OTel Collector + Grafana LGTM).
+1. Starts or creates the registry container `kind-registry` (`registry:2`, `127.0.0.1:5001` → 5000).
+2. Creates kind cluster `hcd` from [`deploy/local/kind-config.yaml`](https://github.com/ram290476/hybrid-cloud-dashboard/blob/cursor/hybrid-cloud-v2-4a4d/deploy/local/kind-config.yaml) **only if it does not exist** (otherwise prints `kind cluster hcd already exists; leaving it in place`). The config maps node port **30080** (Envoy) to Mac port **80**, and 443 to 443.
+3. Connects the registry to the `kind` network and writes the containerd mirror for `localhost:5001` on each node.
+4. `helm upgrade --install eg oci://docker.io/envoyproxy/gateway-helm -n envoy-gateway-system --create-namespace`.
+5. `kubectl apply -k deploy/overlays/local`: namespaces `hcd-deps` (emulators), `hcd` (apps, Gateway), `observability` (OTel Collector + Grafana LGTM), plus the `GatewayClass` `eg` (PR #7) and an `EnvoyProxy` that makes the Envoy Service a NodePort on 30080 (PR #39).
 
-At this point the app pods in `hcd` show `ErrImagePull`/`ImagePullBackOff`. That is expected: their images (`localhost:5001/hcd-*:dev`) do not exist until Tilt builds them in step 4.
+App pods in `hcd` show `ImagePullBackOff` until Tilt builds the images. That is expected.
 
-```bash
-kubectl config current-context            # kind-hcd
-kubectl -n hcd-deps get pods              # seaweedfs, fake-gcs, azurite, dynamodb, firestore, cosmos
-kubectl -n envoy-gateway-system get pods
-curl -s localhost:5001/v2/_catalog
-```
-
-The emulators pull large images on first run (Cosmos and the gcloud emulators image especially). Wait for `kubectl -n hcd-deps get pods` to show them Running.
-
-### 2. Port-forward the emulators to the Mac
+### 2. Start Tilt
 
 ```bash
-make pf-emulators
+tilt up            # Tilt UI: http://localhost:10350
 ```
 
-This starts six background port-forwards:
+The [`Tiltfile`](https://github.com/ram290476/hybrid-cloud-dashboard/blob/cursor/hybrid-cloud-v2-4a4d/Tiltfile) builds five images (`localhost:5001/hcd-go-gcp`, `hcd-python-aws`, `hcd-dotnet-azure`, `hcd-facade`, `hcd-frontend`) with a narrow build context (`only=` plus [`.dockerignore`](https://github.com/ram290476/hybrid-cloud-dashboard/blob/cursor/hybrid-cloud-v2-4a4d/.dockerignore), PR #13), applies `deploy/overlays/local`, and:
 
-| Local port | Service in `hcd-deps` |
+| Tilt resource | What it is | Port-forward |
+| --- | --- | --- |
+| `frontend` | nginx serving the market UI and `/config.json` | (via Gateway) |
+| `facade` | Go policy engine, also serves `frontend/` (`FRONTEND_DIR=/frontend`) | `localhost:8080` |
+| `go-gcp-blue`, `python-aws-blue`, `dotnet-azure-blue` | The three APIs | none |
+| `go-gcp-green`, `python-aws-green`, `dotnet-azure-green` | 0 replicas, `pod_readiness="ignore"` so `tilt ci` can finish | none |
+| `lgtm` | Grafana LGTM | `localhost:3000` (Grafana) |
+| `hcd-sync` | local resource: one `hcd-sync -once` pass after sourcing `scripts/hcd-sync-env.sh` | none |
+
+Wait until the `hcd-deps` emulators and the three blue APIs are green in the Tilt UI. The Go and Python `/readyz` probes now create their GCS/S3 bucket and the DynamoDB `hcd-prefs` table when missing (PR #44), like the .NET probe does for its blob container, so the APIs become Ready on a fresh emulator even before seeding.
+
+### 3. Port-forward the emulators and the Gateway
+
+```bash
+make pf-emulators     # six background kubectl port-forwards (table below)
+make pf-gateway       # foreground: Envoy Service in envoy-gateway-system -> http://127.0.0.1:8088
+```
+
+| Mac port | Service in `hcd-deps` |
 | --- | --- |
-| 9000 | `minio` (SeaweedFS S3) |
+| 9000 | `minio` (alias Service of SeaweedFS S3) |
 | 4443 | `fake-gcs` |
 | 10000 | `azurite` |
 | 8000 | `dynamodb` |
-| 8080 | `firestore` |
-| 8081, 8082, 1234 | `cosmos` (gateway, health, Data Explorer) |
+| 8787 | `firestore` (container port 8080) |
+| 18081 / 18080 / 11234 | `cosmos` gateway / health / Data Explorer (8081 / 8080 / 1234) |
 
-**Port clash:** the Firestore forward takes local port 8080, which Tilt also wants for the facade. Neither backend uses Firestore yet, so stop that one forward before `tilt up`:
+These ports stay off the process-mode ports 8080-8083 (PR #6). `make pf-gateway` looks up the Envoy Service by label `gateway.envoyproxy.io/owning-gateway-name=hcd` in namespace **`envoy-gateway-system`** (PR #43; Envoy Gateway creates it there, not in `hcd`).
+
+Because `make pf-gateway` holds the terminal and the forwards die with a closed terminal, a convenient pattern is to keep them in detached `screen` sessions (plain `screen`, not part of the repo):
 
 ```bash
-pkill -f "port-forward svc/firestore"
+screen -dmS hcd-pf-gateway make pf-gateway
+screen -ls                       # list sessions
+screen -r hcd-pf-gateway         # attach (Ctrl-a d to detach)
+screen -S hcd-pf-gateway -X quit # stop
 ```
 
-(Forward it later on another port if you want to look at it: `kubectl -n hcd-deps port-forward svc/firestore 8085:8080 &`.)
+With a cluster created after PR #39, `http://127.0.0.1/` (port 80) also reaches the Gateway without any forward. A cluster created before that does not get the port mapping until `make cluster-down && make cluster-up`; use `make pf-gateway` (8088) until then, or if port 80 is taken.
 
-### 3. Seed the emulators (`make local-seed`)
-
-`local-seed` uses boto3, which needs credentials and a region even for emulators. [`scripts/hcd-sync-env.sh`](https://github.com/ram290476/hybrid-cloud-dashboard/blob/cursor/hybrid-cloud-v2-4a4d/scripts/hcd-sync-env.sh) exports the local endpoints and the SeaweedFS keys:
+### 4. Seed the emulators (after Tilt)
 
 ```bash
-source backends/python-aws/.venv/bin/activate
-. scripts/hcd-sync-env.sh
-export AWS_DEFAULT_REGION=us-east-1
 make local-seed
 ```
 
-Expected output: `seeded fake-gcs` and `seeded seaweedfs and dynamodb`. It creates bucket `hcd-serving` in fake-gcs and SeaweedFS, uploads every JSON file under `contract/fixtures` with its relative path as the key (`serving/dashboard.json`, ...), and creates DynamoDB table `hcd-prefs`. It is safe to re-run, and **must** be re-run after an emulator pod restarts (all of them keep data in memory or in the container filesystem). Azurite is not seeded; the .NET backend creates its container on `/readyz` and serves snapshots from memory.
+[`scripts/local-seed.py`](https://github.com/ram290476/hybrid-cloud-dashboard/blob/cursor/hybrid-cloud-v2-4a4d/scripts/local-seed.py) sets dummy AWS credentials and region itself (PR #14, no `hcd-sync-env.sh` needed) and seeds **fake-gcs, SeaweedFS, DynamoDB, and Azurite** (Azurite Shared Key signing fixed in PRs #38 and #45). Expect `seeded fake-gcs`, `seeded seaweedfs and dynamodb`, `seeded azurite`. A `... skipped: <error>` line names the emulator that failed.
 
-Seed before the backends start, or at least before you expect them Ready: the Go and Python pods fail `/readyz` until their bucket (and for Python, the table) exists.
+`tilt up` re-applies the manifests and recreates the `hcd-deps` pods; those emulators keep data in memory or an emptyDir, so a seed that ran **before** Tilt is wiped and old port-forwards stop working (PR #44). If Tilt later rolls the emulator pods, run `make pf-emulators` and `make local-seed` again.
 
-### 4. Build and run the apps (`tilt up`)
+### 5. Open the pages
 
-```bash
-tilt up
-```
-
-Press space for the Tilt UI. Tilt builds `localhost:5001/hcd-{go-gcp,python-aws,dotnet-azure,facade,frontend}`, pushes them to the local registry, applies `deploy/overlays/local`, rebuilds on file changes, and port-forwards:
-
-| Local port | Target |
+| URL | Page |
 | --- | --- |
-| 8080 | `facade` (namespace `hcd`) |
-| 3000 | `lgtm` Grafana (namespace `observability`) |
+| http://127.0.0.1:8088/ | Market dashboard through Envoy Gateway (`/` → `frontend`, `/api`, `/healthz`, `/readyz`, `/version` → `facade`) |
+| http://127.0.0.1:8088/hybrid.html | Hybrid operations page (backend health, weights, routing, audit log) |
+| http://127.0.0.1:8080/hybrid.html | Same page via Tilt's direct facade forward (skips the Gateway) |
+| http://localhost:10350 | Tilt UI |
+| http://localhost:3000 | Grafana (LGTM) |
 
-What runs in `hcd`: `go-gcp-blue`, `python-aws-blue`, `dotnet-azure-blue` (1 replica each), their `-green` twins (0 replicas), `facade`, `frontend`; Services `go-gcp`, `python-aws`, `dotnet-azure` (blue), `*-preview` (green), `facade`, `frontend`; Gateway `hcd` with an HTTPRoute sending `/api` to the facade and `/` to the frontend.
+The local overlay mounts [`config.local.json`](https://github.com/ram290476/hybrid-cloud-dashboard/blob/cursor/hybrid-cloud-v2-4a4d/deploy/overlays/local/app/config.local.json) as `/config.json` on the frontend and facade (PR #47): `apiBaseUrl` `/api/v1`, `authMode` `dev`, so the page skips Cognito and the facade injects the dev token (`DEV_INJECT_TOKEN=1`). The shared UI is synced from investor-dashboard `7b0b7f9` (PR #50 → `9744d57`, PR #55 → `7b0b7f9`): new sessions land on Trends, Deep dive tab, Watchlist settings tab, Quarterly notes removed.
 
-### 5. Check health
+Quick checks:
 
 ```bash
-kubectl -n hcd get pods
-curl -s localhost:8080/healthz
-curl -s localhost:8080/api/v1/facade/state | jq '.backends[] | {name, healthy, weight, color}'
-for i in 1 2 3 4 5; do curl -s -D - -o /dev/null localhost:8080/api/v1/status | grep -i '^x-backend-env'; done
-FACADE_URL=http://localhost:8080 make contract-test      # "live status via go|python|dotnet"
+curl -s http://127.0.0.1:8088/healthz
+curl -s http://127.0.0.1:8088/config.json
+curl -s http://127.0.0.1:8080/api/v1/facade/state | jq '.backends[] | {name, healthy, weight}'
+make contract-test
 ```
 
-The in-cluster facade also injects dev tokens (`DEV_INJECT_TOKEN=1` in [`deploy/base/facade/deployment.yaml`](https://github.com/ram290476/hybrid-cloud-dashboard/blob/cursor/hybrid-cloud-v2-4a4d/deploy/base/facade/deployment.yaml)) and uses [`routing-policy.kind.yaml`](https://github.com/ram290476/hybrid-cloud-dashboard/blob/cursor/hybrid-cloud-v2-4a4d/facade/policy/routing-policy.kind.yaml) mounted from a ConfigMap.
+### 6. Rebuild after pulling fixes
 
-**The UI in kind:** the in-cluster facade has no `FRONTEND_DIR`, so http://localhost:8080/hybrid.html is not served there. The intended path is the Envoy Gateway (`/` → frontend, `/api` → facade). That path is **not verified**: the repo does not create the `GatewayClass` named `eg` that `gateway.yaml` references, and the kind port mapping (host 80 → node 80) does not by itself reach Envoy's Service. See [[Troubleshooting]] for the fix to try. For UI work, Mode A is the reliable option.
+```bash
+git pull --ff-only
+tilt trigger frontend          # or: facade, dotnet-azure-blue, python-aws-blue, go-gcp-blue
+```
 
-### 6. Tear down
+Tilt normally rebuilds on file change; `tilt trigger <resource>` forces the rebuild/redeploy of one resource (same as the refresh button in the Tilt UI). The facade build context includes `frontend/`, so UI changes served at `/hybrid.html` on 8080 need `tilt trigger facade` as well as `tilt trigger frontend`. Restarting the facade clears the routing audit log (open issue #52). If manifests under `deploy/` changed, Tilt re-applies them; re-run `make pf-emulators` and `make local-seed` if the emulator pods were recreated.
+
+### 7. Tear down
 
 ```bash
 tilt down                                         # removes what Tilt applied
 pkill -f "kubectl -n hcd-deps port-forward"       # stop the emulator forwards
-kind delete cluster --name hcd                    # delete the cluster
-docker rm -f kind-registry                        # optional: also remove the registry (and its images)
+screen -S hcd-pf-gateway -X quit                  # if you started the gateway forward in screen
+make cluster-down                                 # deletes kind cluster hcd and the kind-registry container
 ```
-
-There is no `make cluster-down` target yet (**planned**). To pause instead of deleting, quit OrbStack; the kind node container restarts with it, but emulator data is lost, so re-run `make local-seed`.
 
 ## Resource tips (24 GB Mac, ~12 GB for OrbStack)
 
@@ -180,5 +194,6 @@ There is no `make cluster-down` target yet (**planned**). To pause instead of de
   kubectl -n hcd-deps scale deploy/cosmos deploy/firestore --replicas=0
   ```
   Tilt re-applies the overlay when manifests change, which resets replicas. To drop them permanently on your machine, remove `firestore.yaml` and `cosmos.yaml` from [`deploy/overlays/local/deps/kustomization.yaml`](https://github.com/ram290476/hybrid-cloud-dashboard/blob/cursor/hybrid-cloud-v2-4a4d/deploy/overlays/local/deps/kustomization.yaml) locally (do not commit). The APIs still work: they serve fixtures from memory.
+- SeaweedFS is capped (PR #37): `-master.volumeSizeLimitMB=64`, `-volume.max=8`, emptyDir `sizeLimit: 1Gi`, so it no longer fills the kind node disk.
 - Watch usage with `docker stats` or OrbStack's dashboard; raise OrbStack's memory in its Settings if pods are OOMKilled.
-- Do not run Mode A and Mode B at the same time: both want port 8080, and Mode A's backends use 8081-8083, which clash with the Cosmos forwards.
+- Do not run Mode A and Mode B at the same time: both want port 8080. (The emulator forwards no longer clash with 8081-8083.)

@@ -7,12 +7,12 @@ Tools installed on the Mac mini on 9 Oct 2026 (Setup-Plan Phase 1, steps 1-6), w
 | Tool | Used for here | Check | Typical commands |
 | --- | --- | --- | --- |
 | **OrbStack** (decision D-5) | Docker engine for kind, the local registry, and image builds. About 12 GB of the 24 GB RAM is given to containers (OrbStack Settings). Runs linux/amd64 images through Rosetta | `docker context show` (expect `orbstack`), `docker version` | `open -a OrbStack`, `docker ps`, `docker stats` |
-| **kind** | The local cluster `hcd` ([`deploy/local/kind-config.yaml`](https://github.com/ram290476/hybrid-cloud-dashboard/blob/cursor/hybrid-cloud-v2-4a4d/deploy/local/kind-config.yaml): one control-plane node, host ports 80 and 443, containerd mirror for `localhost:5001`) | `kind version`, `kind get clusters` | `make cluster-up`, `kind delete cluster --name hcd` |
+| **kind** | The local cluster `hcd` ([`deploy/local/kind-config.yaml`](https://github.com/ram290476/hybrid-cloud-dashboard/blob/cursor/hybrid-cloud-v2-4a4d/deploy/local/kind-config.yaml): one control-plane node, node port 30080 (Envoy) published as Mac port 80, plus 443, containerd mirror for `localhost:5001`) | `kind version`, `kind get clusters` | `make cluster-up`, `make cluster-down` |
 | **Local registry** `kind-registry` (`registry:2`) | Where Tilt pushes `localhost:5001/hcd-*` images; reachable inside kind as `kind-registry:5000` | `curl -s localhost:5001/v2/_catalog` | created by `make cluster-up` |
 | **kubectl** | Everything cluster-side; `kubectl apply -k` is how Kustomize overlays are applied | `kubectl version --client`, `kubectl config current-context` (expect `kind-hcd`) | `kubectl -n hcd get pods`, `kubectl -n hcd-deps get pods`, `kubectl -n hcd logs deploy/facade` |
-| **Helm** | Installs Envoy Gateway (`helm install eg oci://docker.io/envoyproxy/gateway-helm -n envoy-gateway-system --create-namespace`) inside `make cluster-up` | `helm version`, `helm -n envoy-gateway-system list` | |
+| **Helm** | Installs Envoy Gateway (`helm upgrade --install eg oci://docker.io/envoyproxy/gateway-helm -n envoy-gateway-system --create-namespace`) inside `make cluster-up` | `helm version`, `helm -n envoy-gateway-system list` | |
 | **Kustomize** | Overlays in [`deploy/overlays/local`](https://github.com/ram290476/hybrid-cloud-dashboard/tree/cursor/hybrid-cloud-v2-4a4d/deploy/overlays/local) (`deps`, `app`, `observability`); used through `kubectl apply -k` and Tilt's `kustomize()` | `kustomize version` | `kustomize build deploy/overlays/local` (render without applying) |
-| **Tilt** | Inner loop: [`Tiltfile`](https://github.com/ram290476/hybrid-cloud-dashboard/blob/cursor/hybrid-cloud-v2-4a4d/Tiltfile) builds five images (`hcd-go-gcp`, `hcd-python-aws`, `hcd-dotnet-azure`, `hcd-facade`, `hcd-frontend`), applies the local overlay, port-forwards facade 8080 and Grafana 3000 | `tilt version` | `tilt up`, `tilt down` |
+| **Tilt** | Inner loop: [`Tiltfile`](https://github.com/ram290476/hybrid-cloud-dashboard/blob/cursor/hybrid-cloud-v2-4a4d/Tiltfile) builds five images (`hcd-go-gcp`, `hcd-python-aws`, `hcd-dotnet-azure`, `hcd-facade`, `hcd-frontend`), applies the local overlay, port-forwards facade 8080 and Grafana 3000, runs local resource `hcd-sync`. UI at http://localhost:10350 | `tilt version` | `tilt up`, `tilt down`, `tilt trigger <resource>` (`frontend`, `facade`, `dotnet-azure-blue`, `python-aws-blue`, `go-gcp-blue`) |
 | Also installed, not used by the repo yet | skaffold, k9s, kubectx, stern, kubeconform, kube-linter, argocd, kubectl-argo-rollouts | `k9s version`, `stern --version`, `kubectl argo rollouts version`, `argocd version --client` | `k9s` and `stern -n hcd .` are handy for watching the cluster |
 
 ## Infrastructure as code and cloud CLIs
@@ -41,20 +41,22 @@ Tools installed on the Mac mini on 9 Oct 2026 (Setup-Plan Phase 1, steps 1-6), w
 | --- | --- |
 | `test` | `test-go`, `test-python`, `test-dotnet`, `test-node`, `contract-test` |
 | `test-go` | `go test ./...` in `libs/merge`, `facade`, `backends/go-gcp`, `sync` |
-| `test-python` | `python3 -m pytest backends/python-aws/tests -q` |
+| `test-python` | `python3 -m pytest backends/python-aws/tests scripts/test_local_seed.py -q` |
 | `test-dotnet` | `dotnet test backends/dotnet-azure/tests/DashboardApi.Tests/DashboardApi.Tests.csproj` |
-| `test-node` | `node --test frontend/*.test.js` |
+| `test-node` | `node --test frontend/*.test.js`, then `node --check` on every other frontend module |
 | `contract-test` | [`scripts/contract-test.py`](https://github.com/ram290476/hybrid-cloud-dashboard/blob/cursor/hybrid-cloud-v2-4a4d/scripts/contract-test.py); static check, plus a live call when `FACADE_URL` is set |
 | `dev-token` | Prints a dev JWT ([`scripts/dev_token.py`](https://github.com/ram290476/hybrid-cloud-dashboard/blob/cursor/hybrid-cloud-v2-4a4d/scripts/dev_token.py)). Use `make -s dev-token` inside `$(...)` so make's command echo is not captured |
 | `demo` | [`scripts/demo.sh`](https://github.com/ram290476/hybrid-cloud-dashboard/blob/cursor/hybrid-cloud-v2-4a4d/scripts/demo.sh), process mode |
-| `cluster-up` | kind cluster + registry + Envoy Gateway + `kubectl apply -k deploy/overlays/local` |
-| `pf-emulators` | Six background `kubectl port-forward`s to the emulators |
-| `local-seed` | [`scripts/local-seed.py`](https://github.com/ram290476/hybrid-cloud-dashboard/blob/cursor/hybrid-cloud-v2-4a4d/scripts/local-seed.py): buckets, the DynamoDB table, fixtures |
+| `cluster-up` | Idempotent: registry + kind cluster `hcd` (only if missing) + Envoy Gateway + `kubectl apply -k deploy/overlays/local` |
+| `cluster-down` | Deletes kind cluster `hcd` and the `kind-registry` container |
+| `pf-gateway` | Forwards the Envoy Service in `envoy-gateway-system` to http://127.0.0.1:8088 (foreground) |
+| `pf-emulators` | Six background `kubectl port-forward`s: 9000, 4443, 10000, 8000, 8787, 18081/18080/11234 |
+| `local-seed` | [`scripts/local-seed.py`](https://github.com/ram290476/hybrid-cloud-dashboard/blob/cursor/hybrid-cloud-v2-4a4d/scripts/local-seed.py): buckets, the DynamoDB table, fixtures into fake-gcs, SeaweedFS, and Azurite; sets dummy AWS creds itself. Run after `tilt up` |
 | `sync-status` | One `hcd-sync` pass (source [`scripts/hcd-sync-env.sh`](https://github.com/ram290476/hybrid-cloud-dashboard/blob/cursor/hybrid-cloud-v2-4a4d/scripts/hcd-sync-env.sh) first, see [[Testing Scenarios]]) |
-| `terraform-validate` | `init -backend=false` + `validate` in 8 roots |
+| `terraform-validate` | `init -backend=false -lockfile=readonly` + `validate` in 8 roots |
 | `lint` | `gofmt -w` and `python3 -m compileall`. Note: `gofmt -w` rewrites files |
 
-Not in the Makefile (described in the setup plan, **planned**): `cluster-down`, `contract-test BACKEND=all`.
+Not in the Makefile (described in the setup plan, **planned**): `contract-test BACKEND=all`.
 
 ## VS Code
 

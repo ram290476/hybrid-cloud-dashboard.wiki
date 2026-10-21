@@ -1,6 +1,6 @@
 # Testing Scenarios
 
-Each scenario says which mode it needs ([[Running Locally]]): **A** = `make demo`, **B** = kind + Tilt with `make pf-emulators` and `make local-seed` done. Commands assume the repo root and an active Python venv.
+Each scenario says which mode it needs ([[Running Locally]]): **A** = `make demo`, **B** = kind + Tilt with `make pf-emulators`, `make pf-gateway` (UI at http://127.0.0.1:8088/ and `/hybrid.html`), and `make local-seed` done **after** `tilt up`. Commands assume the repo root and an active Python venv.
 
 Useful shell helpers:
 
@@ -76,7 +76,7 @@ Live contract probe through the facade:
 FACADE_URL=http://localhost:8080 make contract-test     # prints "live status via go" (or python/dotnet)
 ```
 
-Audit records: `/tmp/hcd-demo/facade.log` (Mode A) or `kubectl -n hcd logs deploy/facade` (Mode B), one JSON line per request; also the last 200 in `curl -s localhost:8080/api/v1/facade/state | jq '.audit[-1]'`.
+Audit records: `/tmp/hcd-demo/facade.log` (Mode A) or `kubectl -n hcd logs deploy/facade` (Mode B), one JSON line per request; also the last 200 (in memory only, lost when the facade restarts, issue #52) in `curl -s localhost:8080/api/v1/facade/state | jq '.audit[-1]'`.
 
 ## 4. Routing policies and weights
 
@@ -98,7 +98,7 @@ Audit records: `/tmp/hcd-demo/facade.log` (Mode A) or `kubectl -n hcd logs deplo
 
 Verified example: the override above gives `aws-python` 98 / `gcp-go` 2 (the probe share still applies) with `decision_reason: override`.
 
-Things to expect: `min_dwell_s: 120` and `hysteresis_pct: 10` hold weights steady for 2 minutes and ignore small moves; health-driven changes skip the dwell. The `/api/v1/prefs` route's `hash_on: jwt-sub` affinity is **not active** (the code checks `jwt_sub`), so prefs requests are weighted, not sticky.
+Things to expect: `min_dwell_s: 120` and `hysteresis_pct: 10` hold weights steady for 2 minutes and ignore small moves; health-driven changes skip the dwell. The `/api/v1/prefs` route's `hash_on: jwt-sub` affinity is active since PR #15 (the facade accepts `jwt-sub` and `jwt_sub`), so prefs requests for one user stick to one backend.
 
 **Mode B:** edit `facade/policy/routing-policy.kind.yaml` (it becomes ConfigMap `facade-policy`), let Tilt re-apply it, then `kubectl -n hcd rollout restart deploy/facade`.
 
@@ -191,8 +191,8 @@ aws --endpoint-url http://localhost:9000 s3 cp s3://hcd-serving/prefs/user-1.jso
 
 Caveats:
 
-- `make sync-status` does nothing unless the endpoint variables are exported (`. scripts/hcd-sync-env.sh`); with none set it syncs zero stores.
-- The Python backend reads DynamoDB before S3, and hcd-sync only updates the S3 copy, so `GET` on `python-aws` can still show its own older copy after a sync. Check the S3 object instead.
+- `make sync-status` sources `scripts/hcd-sync-env.sh` itself; it needs `make pf-emulators` running. Tilt's `hcd-sync` resource runs the same one-shot pass.
+- The Python backend merges the S3 object with its DynamoDB row (field-level HLC, PR #3), so after a sync `GET` on `python-aws` reflects the synced S3 copy.
 - Sending a `version` older than the backend's gives `409 version conflict`; always read before writing.
 - The merge rules themselves (HLC per field, OR-set lists, 25/6 limits) are covered by `make test` against `contract/fixtures/merge/vectors.json`.
 

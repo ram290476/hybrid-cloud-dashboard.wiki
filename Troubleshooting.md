@@ -1,104 +1,114 @@
 # Troubleshooting
 
-Problems you are likely to hit with [[Running Locally]], [[Mock Cloud Environments]], and [[Testing Scenarios]], and what to do. Each fix uses only commands and names that exist in the repo, unless marked otherwise.
+Problems you are likely to hit with [[Running Locally]], [[Mock Cloud Environments]], and [[Testing Scenarios]], and what to do. Checked against integration branch [`cursor/hybrid-cloud-v2-4a4d`](https://github.com/ram290476/hybrid-cloud-dashboard/tree/cursor/hybrid-cloud-v2-4a4d) @ `e37e494` (21 Oct 2026). Each fix uses only commands and names that exist in the repo, unless marked otherwise.
+
+**First step for most problems:** update and rebuild.
+
+```bash
+git pull --ff-only
+tilt trigger <resource>     # frontend, facade, dotnet-azure-blue, python-aws-blue, go-gcp-blue
+make pf-emulators && make local-seed   # if the emulator pods were recreated
+```
+
+## Known open issues
+
+| Issue | Symptom | Status / workaround |
+| --- | --- | --- |
+| [#51](https://github.com/ram290476/hybrid-cloud-dashboard/issues/51) | Market page at http://127.0.0.1:8088/ shows "Market status unavailable", TSLA/SPCX "Waiting for history", most panels "Unavailable / Insufficient history"; snapshot dated **2026-10-09** | Open. `make local-seed` only uploads the static fixtures in `contract/fixtures` (snapshot from Oct 9); there is no local market-data ingest, so history-based panels stay empty. Not a setup error |
+| [#52](https://github.com/ram290476/hybrid-cloud-dashboard/issues/52) | Routing audit log on `/hybrid.html` is empty after the facade restarts (e.g. `tilt trigger facade`) | Open. The audit log is in memory only (last 200 entries in `/api/v1/facade/state`). The facade also prints one JSON audit line per request to stdout, so `kubectl -n hcd logs deploy/facade` shows entries since the pod started |
+| [#53](https://github.com/ram290476/hybrid-cloud-dashboard/issues/53) | Sporadic single **404 from `gcp-go`** in the audit log while the market page loads | Open. Path not identified yet; likely an endpoint the synced UI (PR #50/#55) calls that the Go backend does not implement. Find it with `kubectl -n hcd logs deploy/facade \| grep '"upstream_status":404'` and add it to the issue |
+
+## Fixed since the Oct 11 Mac test
+
+If you still see one of these, your checkout or cluster predates the fix: `git pull --ff-only`, then rebuild (and for cluster-level fixes, re-run `make cluster-up`).
+
+| Symptom | Fix (PR) | What to do now |
+| --- | --- | --- |
+| Firestore, Azurite, or Cosmos emulator pods crash-loop / never Ready | Emulator manifests fixed; Cosmos image `vnext-latest` (arm64 + amd64), Azurite `--disableProductStyleUrl` (#2) | `kubectl apply -k deploy/overlays/local` or `tilt up` |
+| Python backend showed stale prefs after a sync (read DynamoDB only) | Python merges `prefs/<sub>.json` from S3 with the DynamoDB row using the same field-level HLC rules (#3) | none |
+| CI did not run on PRs into the integration branch | CI triggers on PRs to `cursor/hybrid-cloud-v2-4a4d` (#4) | none |
+| Facade in kind could not find its routing policy | Policy file `routing-policy.kind.yaml` now lives in the overlay (#5) | none |
+| `make pf-emulators` failed: `unable to listen on port 8080` / clashed with `make demo` | Firestore → 8787, Cosmos → 18081/18080/11234 (#6) | Use the new ports |
+| Gateway never `Programmed`; `/hybrid.html` not served in kind | Repo now creates `GatewayClass` `eg`; facade image ships `frontend/` with `FRONTEND_DIR=/frontend`; health paths routed to the facade (#7) | none |
+| `make cluster-up` failed when cluster `hcd` already existed; no teardown target | `cluster-up` is idempotent; `make cluster-down` added (#8) | none |
+| Go backend requests hung/ignored cancellation; prefs seeded on read errors | Go object store uses the request context and no longer seeds prefs on a read error (#9) | none |
+| README env names did not match code; Python 3.14 confusion | `.python-version` = 3.13; .NET also accepts `Storage__ConnectionString` and gets `Cosmos__*` env (#10) | Use a 3.13 venv |
+| Compact currency rendered with too many decimals | One fractional digit (#11) | none |
+| `make terraform-validate` rewrote `.terraform.lock.hcl` | `init -lockfile=readonly` (#12); lock files hold Linux and macOS hashes (#36) | none |
+| `tilt ci` never finished; image builds sent the whole repo | Green deployments `pod_readiness="ignore"`, `hcd-sync` local resource, `.dockerignore` (#13) | none |
+| `make local-seed` failed with `NoCredentialsError` / `NoRegionError` | Script sets dummy `minioadmin` creds and `us-east-1` itself (#14) | Just run `make local-seed` |
+| Prefs requests were not sticky (`hash_on: jwt-sub` ignored) | Facade accepts both `jwt-sub` and `jwt_sub` (#15) | none |
+| SeaweedFS filled the kind node disk (volumes preallocated at 1 GiB) | 64 MiB × 8 volumes, emptyDir 1 Gi (#37) | none |
+| `make local-seed` got 403 from Azurite (`azurite skipped: ...`) | Shared Key string-to-sign fixed (#38) and path-style resource signed with the account prefix (#45) | Re-run `make local-seed` |
+| `http://127.0.0.1/` did not reach Envoy (kind has no LoadBalancer) | Envoy Service is NodePort 30080, mapped to Mac port 80; `make pf-gateway` added (#39) | Old clusters: `make cluster-down && make cluster-up`, or use `make pf-gateway` |
+| `make pf-gateway` found no Service | It now looks in `envoy-gateway-system` (#43) | none |
+| APIs not Ready / data missing after `tilt up` | `/readyz` creates missing bucket/table; seed after Tilt (#44) | Order: `tilt up` → `make pf-emulators` → `make local-seed` |
+| Market page tried Cognito or got the HTML shell for `/config.json` | Local `/config.json` (`authMode: dev`, `apiBaseUrl: /api/v1`) mounted on frontend and facade; missing config is a 404 (#47) | `tilt trigger frontend` and `tilt trigger facade` |
 
 ## Cluster and images
 
-**`make cluster-up` fails with "Cannot connect to the Docker daemon".** OrbStack is not running. Start it (`open -a OrbStack`) and check with `docker info`.
+**`make cluster-up` fails with "Cannot connect to the Docker daemon".** OrbStack is not running: `open -a OrbStack`, check with `docker info`.
 
-**`docker run ... -p 5001:5000 registry:2` fails: port is already allocated.** Something else holds 5001 (`lsof -nP -iTCP:5001 -sTCP:LISTEN`). If it is an old `kind-registry` container, `docker start kind-registry`; otherwise stop the other process. Tilt pushes to `localhost:5001/hcd-*`, so the port is fixed.
+**Registry port 5001 already allocated.** `lsof -nP -iTCP:5001 -sTCP:LISTEN`. If it is an old `kind-registry`, `make cluster-up` restarts it; otherwise stop the other process.
 
-**`kubectl` talks to the wrong cluster.** The cluster is named `hcd`, so the context is `kind-hcd`: `kubectl config use-context kind-hcd`. Tilt uses the current context.
+**`kubectl` talks to the wrong cluster.** Context is `kind-hcd`: `kubectl config use-context kind-hcd`.
 
-**Pods in `hcd` show `ImagePullBackOff` right after `make cluster-up`.** Expected: `cluster-up` applies the manifests before any image exists. Run `tilt up`; it builds and pushes the images and the pods recover.
+**Pods in `hcd` show `ImagePullBackOff` right after `make cluster-up`.** Expected until `tilt up` builds and pushes the images.
 
-**The Gateway never becomes `Programmed`.** [`deploy/overlays/local/app/gateway.yaml`](https://github.com/ram290476/hybrid-cloud-dashboard/blob/cursor/hybrid-cloud-v2-4a4d/deploy/overlays/local/app/gateway.yaml) uses `gatewayClassName: eg`, and the repo does not create that GatewayClass (`cluster-up` only installs the Envoy Gateway Helm chart). Envoy Gateway's quick-start creates it like this (from the Envoy Gateway docs, not the repo):
-
-```yaml
-apiVersion: gateway.networking.k8s.io/v1
-kind: GatewayClass
-metadata:
-  name: eg
-spec:
-  controllerName: gateway.envoyproxy.io/gatewayclass-controller
-```
-
-You do not need the Gateway for any scenario on these pages: Tilt forwards the facade to `localhost:8080` for the API. The in-cluster facade has no `FRONTEND_DIR`, so for the UI use `make demo` (see [[Running Locally]]).
-
-**`kubectl get pods -A` is slow or pods are `OOMKilled` / `Pending`.** The emulators are heavy, Cosmos DB vNext in particular. Raise OrbStack's memory limit (Settings → System), or scale down what you do not use:
+**Pods `OOMKilled` / `Pending`.** Raise OrbStack's memory, or scale down what the code does not use (Cosmos and Firestore are not wired):
 
 ```bash
 kubectl -n hcd-deps scale deploy/cosmos deploy/firestore --replicas=0
-kubectl -n observability scale deploy --all --replicas=0
 ```
 
-Neither Cosmos nor Firestore is used by the code today (see [[Mock Cloud Environments]]).
+Tilt re-applies the overlay, which resets replicas.
 
-**An emulator pod crash-loops with `exec format error`.** The image has no arm64 build and the node cannot run amd64. Check with `docker manifest inspect <image> | grep architecture`. Pinned images were not checked for arm64 one by one; the `google-cloud-cli:emulators` image is the most likely candidate. OrbStack can run amd64 images through Rosetta.
+## Gateway and pages
 
-## Ports
+**http://127.0.0.1:8088 refuses connections.** `make pf-gateway` is not running (or its terminal / `screen` session ended). Start it again; check `screen -ls` if you keep it in screen.
 
-**`port-forward` fails: `unable to listen on port 8080`.** `make pf-emulators` forwards Firestore to 8080, which Tilt also uses for the facade, and it forwards Cosmos to 8081/8082, which `make demo` uses. Run one of them, or stop the conflicting forward:
+**`make pf-gateway` errors with an empty Service name.** The Gateway is not programmed yet: `kubectl -n hcd get gateway hcd` and `kubectl -n envoy-gateway-system get svc,pods`.
 
-```bash
-pkill -f "port-forward svc/firestore"
-lsof -nP -iTCP:8080 -sTCP:LISTEN          # see who owns the port
-```
+**Page loads but shows old UI.** The image was not rebuilt: `tilt trigger frontend` (and `tilt trigger facade` for `/hybrid.html` on 8080, since the facade image bundles `frontend/`). Hard-refresh the browser.
 
-**`make demo` reports `address already in use` on 8080-8083.** A previous run left something behind. Stopping `go run` does not always stop the compiled program it started, so the old backend keeps the port:
+**`/hybrid.html` backend cards all unhealthy right after start.** Backends need two good probes 5 s apart; wait ~10 s.
 
-```bash
-for p in 8080 8081 8082 8083; do lsof -tiTCP:$p -sTCP:LISTEN | xargs -r kill; done
-```
+## Ports and port-forwards
 
-**`port-forward` processes left behind** after closing a terminal: `pkill -f "kubectl -n hcd-deps port-forward"` (emulators) and `pkill -f "kubectl -n hcd port-forward"` (backends).
+**Port-forwards stopped working after a Tilt update.** The emulator pods were recreated; forwards bound to the old pods die. `pkill -f "kubectl -n hcd-deps port-forward"`, then `make pf-emulators` and `make local-seed`.
+
+**`make demo` reports `address already in use` on 8080-8083.** Leftover processes: `for p in 8080 8081 8082 8083; do lsof -tiTCP:$p -sTCP:LISTEN | xargs -r kill; done`. Mode A and Mode B both use 8080; run one at a time.
 
 ## Backends
 
-**A backend pod is `Running` but not `Ready` in kind.** Its `/readyz` checks its store. Most often: the emulator is not up yet, or `make local-seed` has not run (Go and Python return 503 when the `hcd-serving` bucket, or Python's `hcd-prefs` table, is missing). Check:
+**Snapshots return 404 / panels empty after an emulator restart.** Emulator data is in memory; `make local-seed` again (after Tilt). Panels that need price history stay empty regardless; see #51.
 
-```bash
-kubectl -n hcd describe pod -l app=python-aws | sed -n '/Events/,$p'
-kubectl -n hcd logs deploy/python-aws-blue
-kubectl -n hcd-deps get pods
-```
+**Every direct API call answers 401.** Pass `-H "Authorization: Bearer $(make -s dev-token)"`. Through the facade the token is injected.
 
-**`make local-seed` fails with `NoCredentialsError` or `NoRegionError`.** It uses boto3 and reads credentials from the shell. Run `. scripts/hcd-sync-env.sh; export AWS_DEFAULT_REGION=us-east-1` first.
+**403 `missing facade key`.** `FACADE_KEY` is set on the backend; unset it or send `x-facade-key`.
 
-**Snapshots return 404 after an emulator restart.** The emulators keep data in memory only. Run `make local-seed` again.
+**`PUT /api/v1/prefs` returns 409 `version conflict`.** `GET` first and send back its `version`.
 
-**Go backend returns 404 for `/api/v1/dashboard` when started from VS Code or from `cmd/api`.** It looks for `contract/fixtures` relative to its working directory. Set `FIXTURES_DIR` to the absolute path of `contract/fixtures` (the "Go API" launch configuration does not set it).
-
-**Every API call answers 401.** No bearer token. Through the facade, `DEV_INJECT_TOKEN=1` adds one (set by `make demo` and in kind). Directly against a backend, pass `-H "Authorization: Bearer $(make -s dev-token)"`. Use `make -s`: plain `make dev-token` also prints the command, which breaks `$(...)`. A backend with `AUTH_MODE` other than `dev` rejects everything; Cognito validation is planned.
-
-**403 `missing facade key`.** `FACADE_KEY` is set on the backend. Unset it or send `x-facade-key` with the same value.
-
-**`PUT /api/v1/prefs` returns 409 `version conflict`.** You sent a stale `version`. `GET` first and send back the `version` you received.
-
-**The Python backend shows old preferences after `make sync-status`.** It reads DynamoDB before S3, and hcd-sync only updates the S3 object. Check `s3://hcd-serving/prefs/<sub>.json` instead (see [[Testing Scenarios]]).
+**Go backend returns 404 for `/api/v1/dashboard` from VS Code or `cmd/api`.** Set `FIXTURES_DIR` to the absolute path of `contract/fixtures`.
 
 ## Facade and routing
 
-**`/api/v1/facade/state` shows every backend `healthy: false` right after start.** Backends start unhealthy and need two good probes (probe interval 5 s). Wait about 10 seconds.
+**Requests get `502 no healthy backend`.** All backends failed three probes. Check each `/healthz` and the policy endpoints (`routing-policy.kind.yaml` uses the cluster Services).
 
-**Requests get `502 no healthy backend`.** All backends failed three probes in a row. Check each one's `/healthz` directly, and the endpoints in the policy file (`routing-policy.local.yaml` uses `127.0.0.1:8081-8083`; `routing-policy.kind.yaml` uses the cluster Services).
+**A policy edit has no effect.** The policy is read at startup: `tilt trigger facade` (or `kubectl -n hcd rollout restart deploy/facade`). This clears the in-memory audit log (#52). Weights also hold for `min_dwell_s` (120 s) and ignore changes under `hysteresis_pct` (10%).
 
-**A policy edit has no effect.** The facade reads the policy only at startup. Restart it (process mode), or after Tilt applies the new ConfigMap run `kubectl -n hcd rollout restart deploy/facade`. Weights also hold for `min_dwell_s` (120 s) and ignore changes under `hysteresis_pct` (10%).
-
-**Prefs requests are not sticky to one backend.** The policy says `hash_on: jwt-sub` but the code checks `jwt_sub`, so affinity is off. Changing the YAML to `jwt_sub` turns it on (not tested here).
-
-**Manual `kubectl scale` or `patch` changes revert.** Tilt re-applies the manifests on each change it sees. Do blue/green and outage tests with Tilt idle, or run `tilt down` and apply the overlay with `kubectl apply -k deploy/overlays/local`.
+**Manual `kubectl scale`/`patch` changes revert.** Tilt re-applies manifests; do blue/green and outage drills with Tilt idle.
 
 ## Sync
 
-**`make sync-status` prints `wrote 0` and nothing changes.** It reads its stores from environment variables only; with none set it syncs nothing. Run `. scripts/hcd-sync-env.sh` in the same shell first, and make sure `make pf-emulators` is running (it talks to `127.0.0.1:4443`, `:9000`, `:10000`).
+**`make sync-status` writes nothing.** It sources `scripts/hcd-sync-env.sh` itself; make sure `make pf-emulators` is running (it talks to `127.0.0.1:4443`, `:9000`, `:10000`). The Tilt `hcd-sync` resource runs the same one-shot pass.
 
-**The launchd agent does nothing.** It expects the repo at `~/src/hybrid-cloud-dashboard`, needs `go` on the `PATH` launchd gives it, and logs to `/tmp/hcd-sync.log`. Check `launchctl list | grep hcd-sync` and the log.
-
-**A preference change is ignored by the merge.** Clock stamps more than 5 minutes in the future are rejected; lists are capped at 25 tickers and 6 pins.
+**The launchd agent does nothing.** It expects the repo at `~/src/hybrid-cloud-dashboard`, needs `go` on launchd's `PATH`, and logs to `/tmp/hcd-sync.log`.
 
 ## Builds and tests
 
-**`make test-dotnet` fails with `dotnet: command not found`.** The Makefile uses `$(DOTNET)`; install the .NET 8 SDK or pass the path: `make test-dotnet DOTNET=$HOME/.dotnet/dotnet`.
+**`make test-dotnet` fails with `dotnet: command not found`.** Install the .NET 10 SDK, or `make test-dotnet DOTNET=$HOME/.dotnet/dotnet` (the Makefile already prepends `~/.dotnet` to `PATH`).
 
-**`make terraform-validate` fails offline.** `terraform init` downloads providers for each of the 8 roots. Needs network; log in `/tmp/hcd-tf-init.log`.
+**`make test-python` fails on imports.** `make` uses `python3` on `PATH`; activate the 3.13 venv first.
+
+**`make terraform-validate` fails offline.** `init` downloads providers; log in `/tmp/hcd-tf-init.log`. Validate only; never apply from this repo.
