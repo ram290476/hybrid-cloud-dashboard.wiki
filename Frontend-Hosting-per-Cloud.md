@@ -2,7 +2,17 @@
 
 The UI is one static build: [`frontend/`](https://github.com/ram290476/hybrid-cloud-dashboard/tree/cursor/hybrid-cloud-v2-4a4d/frontend), zero-build JavaScript ES modules copied from `ram290476/investor-dashboard` `apps/web`, plus the operations page [`hybrid.html`](https://github.com/ram290476/hybrid-cloud-dashboard/blob/cursor/hybrid-cloud-v2-4a4d/frontend/hybrid.html) in the same Industrial Dark theme (`theme.js`, IBM Plex, `styles.css`). Design references are in [`frontend/design-ref/`](https://github.com/ram290476/hybrid-cloud-dashboard/tree/cursor/hybrid-cloud-v2-4a4d/frontend/design-ref).
 
-The current shared-UI sync from investor-dashboard is [#68](https://github.com/ram290476/hybrid-cloud-dashboard/issues/68) (source `f6c4c1e`, previous sync `ef1b81f` in #65).
+The shared UI is synced from investor-dashboard `f6c4c1e` ([#69](https://github.com/ram290476/hybrid-cloud-dashboard/pull/69), merge `234fedc` on `cursor/hybrid-cloud-v2-4a4d`, [#68](https://github.com/ram290476/hybrid-cloud-dashboard/issues/68)). The previous sync was `ef1b81f` (#65).
+
+Account settings stays open across a theme change. Overview can hide the macro column. Analysis still shows Revenue Flow when the local fixture has no income statement. The operations page still shows backend health, weights, routing, and the audit log.
+
+![Settings stays open](images/issue-68-settings.webp)
+
+![Overview macro column hidden](images/issue-68-overview.webp)
+
+![Revenue Flow empty state](images/issue-68-revenue-flow.webp)
+
+![Hybrid operations](images/issue-68-operations.webp)
 
 Each cloud hosts its own copy using that cloud's equivalent of the S3 + CloudFront pattern, and Cloudflare Pages is a neutral copy (Architecture v2 section 11.1). Every copy is the same build; only `config.json` differs (its own hostname for the Cognito callback; the same `apiBaseUrl` pointing at the facade). See [`frontend/config.example.json`](https://github.com/ram290476/hybrid-cloud-dashboard/blob/cursor/hybrid-cloud-v2-4a4d/frontend/config.example.json).
 

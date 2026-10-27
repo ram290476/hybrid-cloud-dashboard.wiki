@@ -158,7 +158,9 @@ make local-seed
 | http://localhost:10350 | Tilt UI |
 | http://localhost:3000 | Grafana (LGTM) |
 
-The local overlay mounts [`config.local.json`](https://github.com/ram290476/hybrid-cloud-dashboard/blob/cursor/hybrid-cloud-v2-4a4d/deploy/overlays/local/app/config.local.json) as `/config.json` on the frontend and facade (PR #47): `apiBaseUrl` `/api/v1`, `authMode` `dev`, so the page skips Cognito and the facade injects the dev token (`DEV_INJECT_TOKEN=1`). The shared UI is synced from investor-dashboard `7b0b7f9` (PR #50 → `9744d57`, PR #55 → `7b0b7f9`): new sessions land on Trends, Deep dive tab, Watchlist settings tab, Quarterly notes removed. The next sync is [#68](https://github.com/ram290476/hybrid-cloud-dashboard/issues/68).
+The local overlay mounts [`config.local.json`](https://github.com/ram290476/hybrid-cloud-dashboard/blob/cursor/hybrid-cloud-v2-4a4d/deploy/overlays/local/app/config.local.json) as `/config.json` on the frontend and facade (PR #47): `apiBaseUrl` `/api/v1`, `authMode` `dev`, so the page skips Cognito and the facade injects the dev token (`DEV_INJECT_TOKEN=1`). The shared UI is synced from investor-dashboard `f6c4c1e` (PR #69, merge `234fedc` on `cursor/hybrid-cloud-v2-4a4d`, issue #68). Earlier syncs: PR #50 → `9744d57`, PR #55 → `7b0b7f9`, PR #63 → `6cd5fa5`, PR #65 → `ef1b81f`.
+
+![Operations page after the f6c4c1e sync](images/issue-68-operations.webp)
 
 Quick checks:
 
