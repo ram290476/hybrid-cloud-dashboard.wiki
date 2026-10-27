@@ -2,6 +2,8 @@
 
 The UI is one static build: [`frontend/`](https://github.com/ram290476/hybrid-cloud-dashboard/tree/cursor/hybrid-cloud-v2-4a4d/frontend), zero-build JavaScript ES modules copied from `ram290476/investor-dashboard` `apps/web`, plus the operations page [`hybrid.html`](https://github.com/ram290476/hybrid-cloud-dashboard/blob/cursor/hybrid-cloud-v2-4a4d/frontend/hybrid.html) in the same Industrial Dark theme (`theme.js`, IBM Plex, `styles.css`). Design references are in [`frontend/design-ref/`](https://github.com/ram290476/hybrid-cloud-dashboard/tree/cursor/hybrid-cloud-v2-4a4d/frontend/design-ref).
 
+The current shared-UI sync from investor-dashboard is [#68](https://github.com/ram290476/hybrid-cloud-dashboard/issues/68) (source `f6c4c1e`, previous sync `ef1b81f` in #65).
+
 Each cloud hosts its own copy using that cloud's equivalent of the S3 + CloudFront pattern, and Cloudflare Pages is a neutral copy (Architecture v2 section 11.1). Every copy is the same build; only `config.json` differs (its own hostname for the Cognito callback; the same `apiBaseUrl` pointing at the facade). See [`frontend/config.example.json`](https://github.com/ram290476/hybrid-cloud-dashboard/blob/cursor/hybrid-cloud-v2-4a4d/frontend/config.example.json).
 
 ## Recommended copy per cloud
