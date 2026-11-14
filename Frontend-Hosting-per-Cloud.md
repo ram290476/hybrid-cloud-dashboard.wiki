@@ -2,7 +2,13 @@
 
 The UI is one static build: [`frontend/`](https://github.com/ram290476/hybrid-cloud-dashboard/tree/cursor/hybrid-cloud-v2-4a4d/frontend), zero-build JavaScript ES modules copied from `ram290476/investor-dashboard` `apps/web`, plus the operations page [`hybrid.html`](https://github.com/ram290476/hybrid-cloud-dashboard/blob/cursor/hybrid-cloud-v2-4a4d/frontend/hybrid.html) in the same Industrial Dark theme (`theme.js`, IBM Plex, `styles.css`). Design references are in [`frontend/design-ref/`](https://github.com/ram290476/hybrid-cloud-dashboard/tree/cursor/hybrid-cloud-v2-4a4d/frontend/design-ref).
 
-The shared UI is synced from investor-dashboard `f6c4c1e` ([#69](https://github.com/ram290476/hybrid-cloud-dashboard/pull/69), merge `234fedc` on `cursor/hybrid-cloud-v2-4a4d`, [#68](https://github.com/ram290476/hybrid-cloud-dashboard/issues/68)). The previous sync was `ef1b81f` (#65). Later syncs recorded `9721ca3` ([#71](https://github.com/ram290476/hybrid-cloud-dashboard/pull/71), [#70](https://github.com/ram290476/hybrid-cloud-dashboard/issues/70)) and `f9805e4` ([#73](https://github.com/ram290476/hybrid-cloud-dashboard/pull/73), merge `88db2cb`, [#72](https://github.com/ram290476/hybrid-cloud-dashboard/issues/72)). The next sync, investor-dashboard `28afeec`, is tracked in [#74](https://github.com/ram290476/hybrid-cloud-dashboard/issues/74).
+The shared UI is synced from investor-dashboard `28afeec` ([#75](https://github.com/ram290476/hybrid-cloud-dashboard/pull/75), merge `b7eeff2` on `cursor/hybrid-cloud-v2-4a4d`, [#74](https://github.com/ram290476/hybrid-cloud-dashboard/issues/74)). The previous sync was `f9805e4` (#73). A Research payload that includes the November headline cards shows gross profit and operating income, the pattern labels, and Pending review. The local fixture has no `deep_dive` document, so Tesla still has no Research tab and Analysis still shows the empty income-statement note.
+
+![Tesla Overview after the 28afeec sync](images/issue-74-overview.png)
+
+![Analysis empty income statement](images/issue-74-analysis.png)
+
+![Hybrid operations](images/issue-74-operations.png)
 
 Account settings stays open across a theme change. Overview can hide the macro column. Analysis still shows Revenue Flow when the local fixture has no income statement. The operations page still shows backend health, weights, routing, and the audit log.
 
