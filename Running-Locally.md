@@ -7,9 +7,11 @@ There are two ways to run the whole system on the Mac. Both use the same code an
 | Runs as | Four local processes | Containers in the kind cluster `hcd` |
 | Stores | In-memory fixtures only (no emulators) | The six emulators in namespace `hcd-deps` (SeaweedFS replaces MinIO) |
 | Needs | Go, Python venv with deps, .NET 10 SDK (optional) | OrbStack, kind, kubectl, helm, tilt (+ Python for seeding) |
-| Open | http://127.0.0.1:8080/ and `/hybrid.html` | http://127.0.0.1:8088/ and `/hybrid.html` (Envoy Gateway) |
+| Open | http://127.0.0.1:8080/ and `/hybrid.html` | http://127.0.0.1/ and `/hybrid.html` (Envoy Gateway on host 80). `make pf-gateway` on 8088 is the fallback if that mapping is missing or port 80 is taken |
 | Start time | Seconds | Minutes (image builds, emulator pulls) |
 | Good for | UI work, facade policy experiments, quick checks | Emulator code paths, blue/green, sync, outage drills |
+
+The full host, in-cluster, and dependency port list, including the Mac reservation of **8080** for the Tilt facade forward and **8081** for job-search-local, is on [[Local Ports]].
 
 ## Mode A: process stack (`make demo`)
 
@@ -152,8 +154,9 @@ make local-seed
 
 | URL | Page |
 | --- | --- |
-| http://127.0.0.1:8088/ | Market dashboard through Envoy Gateway (`/` → `frontend`, `/api`, `/healthz`, `/readyz`, `/version` → `facade`) |
-| http://127.0.0.1:8088/hybrid.html | Hybrid operations page (backend health, weights, routing, audit log) |
+| http://127.0.0.1/ | Market dashboard through Envoy Gateway (`/` → `frontend`, `/api`, `/healthz`, `/readyz`, `/version` → `facade`). Primary URL when the kind host-80 mapping is present |
+| http://127.0.0.1/hybrid.html | Hybrid operations page (backend health, weights, routing, audit log) |
+| http://127.0.0.1:8088/ and `/hybrid.html` | Same pages via `make pf-gateway` (fallback; see [[Local Ports]]) |
 | http://127.0.0.1:8080/hybrid.html | Same page via Tilt's direct facade forward (skips the Gateway) |
 | http://localhost:10350 | Tilt UI |
 | http://localhost:3000 | Grafana (LGTM) |

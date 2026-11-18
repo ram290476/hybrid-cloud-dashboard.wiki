@@ -33,6 +33,7 @@ The shared static UI ([`frontend/`](https://github.com/ram290476/hybrid-cloud-da
 | [[Local Development]] | Overview of developing locally on the Mac |
 | [[Local Tools]] | Tools installed on the Mac and what each is for |
 | [[Running Locally]] | Running the app as plain processes and in the kind cluster |
+| [[Local Ports]] | Host, cluster, and dependency ports, plus the 8080/8081 host reservation |
 | [[Mock Cloud Environments]] | Emulators standing in for AWS, Azure and GCP |
 | [[Testing Scenarios]] | Routing, blue/green, outage and sync tests |
 | [[Troubleshooting]] | Common local problems and fixes |

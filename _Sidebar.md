@@ -19,6 +19,7 @@
 - [[Local Development]]
 - [[Local Tools]]
 - [[Running Locally]]
+- [[Local Ports]]
 - [[Mock Cloud Environments]]
 - [[Testing Scenarios]]
 - [[Troubleshooting]]
