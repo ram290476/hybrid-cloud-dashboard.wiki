@@ -19,6 +19,7 @@
 - [[Local Development]]
 - [[Local Tools]]
 - [[Running Locally]]
+- [[Operations Tabs]]
 - [[Local Ports]]
 - [[Dash Import]]
 - [[Mock Cloud Environments]]

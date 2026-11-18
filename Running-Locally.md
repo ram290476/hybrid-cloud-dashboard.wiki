@@ -168,11 +168,13 @@ export AWS_REGION=<bucket region>
 | URL | Page |
 | --- | --- |
 | http://127.0.0.1/ | Market dashboard through Envoy Gateway (`/` → `frontend`, `/api`, `/healthz`, `/readyz`, `/version` → `facade`). Primary URL when the kind host-80 mapping is present |
-| http://127.0.0.1/hybrid.html | Hybrid operations page (backend health, weights, routing, audit log) |
+| http://127.0.0.1/hybrid.html | Hybrid operations page (backend cards, routing, audit log, plus Data health, Logs, and Alerts tabs; see [[Operations Tabs]]) |
 | http://127.0.0.1:8088/ and `/hybrid.html` | Same pages via `make pf-gateway` (fallback; see [[Local Ports]]) |
 | http://127.0.0.1:8080/hybrid.html | Same page via Tilt's direct facade forward (skips the Gateway) |
 | http://localhost:10350 | Tilt UI |
 | http://localhost:3000 | Grafana (LGTM) |
+
+The Operations, Data health, Logs, and Alerts tabs are described on [[Operations Tabs]].
 
 The local overlay mounts [`config.local.json`](https://github.com/ram290476/hybrid-cloud-dashboard/blob/cursor/hybrid-cloud-v2-4a4d/deploy/overlays/local/app/config.local.json) as `/config.json` on the frontend and facade (PR #47): `apiBaseUrl` `/api/v1`, `authMode` `dev`, so the page skips Cognito and the facade injects the dev token (`DEV_INJECT_TOKEN=1`). The shared UI is synced from investor-dashboard `28afeec` (PR #75, merge `b7eeff2` on `cursor/hybrid-cloud-v2-4a4d`, issue #74). Earlier syncs: PR #50 → `9744d57`, PR #55 → `7b0b7f9`, PR #63 → `6cd5fa5`, PR #65 → `ef1b81f`, PR #69 → `f6c4c1e`, PR #71 → `9721ca3`, PR #73 → `f9805e4`.
 

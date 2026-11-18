@@ -16,10 +16,13 @@ Code: [`facade/`](https://github.com/ram290476/hybrid-cloud-dashboard/tree/curso
 | `/healthz`, `/readyz`, `/version` | Facade's own health and policy version |
 | `/api/v1/facade/state` | Backends (health, p95, error rate, weight, score, color, versions, capacity tier, month-to-date cost, rollout flag), route weights and reasons, last audit records |
 | `POST /api/v1/facade/rollout` | `{"backend": "...", "active": true}` sets the rollout-in-progress flag for one environment |
+| `/api/v1/facade/data-health/{name}` | One backend's serving-store freshness and collector report (PR #87) |
+| `/api/v1/alerts` | Fanned-out backend alerts plus facade health, disagreement, and audit-derived alerts (PR #89) |
+| `/ops/logs` | Filtered request logs from Loki or the facade's own record (PR #88). The local Gateway HTTPRoute does not yet send `/ops` to the facade; see [issue #91](https://github.com/ram290476/hybrid-cloud-dashboard/issues/91) |
 | `/api/*` | Proxied to a backend |
 | anything else | Static files from `FRONTEND_DIR` when set |
 
-The operations page [`frontend/hybrid.html`](https://github.com/ram290476/hybrid-cloud-dashboard/blob/cursor/hybrid-cloud-v2-4a4d/frontend/hybrid.html) polls `/api/v1/facade/state` every 2 s and shows one card per backend, the route table, and the last 12 audit rows.
+The operations page [`frontend/hybrid.html`](https://github.com/ram290476/hybrid-cloud-dashboard/blob/cursor/hybrid-cloud-v2-4a4d/frontend/hybrid.html) polls `/api/v1/facade/state` every 2 s and shows one card per backend, the route table, and the last 12 audit rows. The Data health, Logs, and Alerts tabs are described on [[Operations Tabs]].
 
 ## Health checking
 
