@@ -148,7 +148,20 @@ make local-seed
 
 [`scripts/local-seed.py`](https://github.com/ram290476/hybrid-cloud-dashboard/blob/cursor/hybrid-cloud-v2-4a4d/scripts/local-seed.py) sets dummy AWS credentials and region itself (PR #14, no `hcd-sync-env.sh` needed) and seeds **fake-gcs, SeaweedFS, DynamoDB, and Azurite** (Azurite Shared Key signing fixed in PRs #38 and #45). Expect `seeded fake-gcs`, `seeded seaweedfs and dynamodb`, `seeded azurite`. A `... skipped: <error>` line names the emulator that failed.
 
-`tilt up` re-applies the manifests and recreates the `hcd-deps` pods; those emulators keep data in memory or an emptyDir, so a seed that ran **before** Tilt is wiped and old port-forwards stop working (PR #44). If Tilt later rolls the emulator pods, run `make pf-emulators` and `make local-seed` again.
+`tilt up` re-applies the manifests and can recreate the `hcd-deps` pods, and old port-forwards then stop working (PR #44). SeaweedFS, DynamoDB, Firestore, and Cosmos still keep data in memory or an emptyDir, so a seed that ran **before** Tilt (or before those pods rolled) is wiped on those stores. [PR #81](https://github.com/ram290476/hybrid-cloud-dashboard/pull/81) mounts fake-gcs and Azurite on the kind node, so a restart of those two pods keeps their files (deleting the cluster still wipes them). If Tilt later rolls the emulator pods, re-run the port forwards with kubectl context `kind-hcd` (see [[Local Ports]]), then `make local-seed`, and `make dash-import` again if you need the investor-dashboard snapshot (see [[Dash Import]]).
+
+### 4b. Optional: import investor-dashboard serving data
+
+After the emulators are seeded, `make dash-import` can copy live investor-dashboard `serving/` objects into `hcd-serving` on all three local stores. It only lists and gets objects on AWS; it never writes to AWS. Export `DASH_BUCKET`, `AWS_PROFILE`, and `AWS_REGION` first. Prefer a least-privilege read-only IAM profile limited to `serving/*` over the account root user. Use the project `.venv` if the default `python3` has no boto3. Full prerequisites, the `chart_data` → `chart` rename, verification, and troubleshooting are on [[Dash Import]] ([issue #82](https://github.com/ram290476/hybrid-cloud-dashboard/issues/82), feature [PR #81](https://github.com/ram290476/hybrid-cloud-dashboard/pull/81), docs [PR #83](https://github.com/ram290476/hybrid-cloud-dashboard/pull/83)).
+
+```bash
+export DASH_BUCKET=<investor-dashboard serving bucket>
+export AWS_PROFILE=<read-only profile>
+export AWS_REGION=<bucket region>
+# pf-emulators must already be listening, with context kind-hcd
+./.venv/bin/python scripts/dash-import.py
+```
+
 
 ### 5. Open the pages
 

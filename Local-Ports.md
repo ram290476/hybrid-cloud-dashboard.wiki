@@ -106,3 +106,4 @@ The kind context is `kind-hcd`. If the current context is `orbstack` (OrbStack's
 - Issue [#78](https://github.com/ram290476/hybrid-cloud-dashboard/issues/78)
 - Pull request [#79](https://github.com/ram290476/hybrid-cloud-dashboard/pull/79)
 - Repo file: [`docs/local-ports.md`](https://github.com/ram290476/hybrid-cloud-dashboard/blob/cursor/hybrid-cloud-v2-4a4d/docs/local-ports.md)
+- [[Dash Import]] — `make dash-import` needs the `pf-emulators` forwards on ports 9000, 4443, and 10000, with kubectl context `kind-hcd`
