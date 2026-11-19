@@ -30,9 +30,9 @@ Each backend reports freshness and collector status from its own `hcd-serving` s
 
 The JSON includes object counts for `chart/`, `stock/`, and `funds/`; `generated_at` and age for `dashboard.json` and `status.json`; tickers; newest and oldest file times; collectors from `status.json` `jobs[]`; and the last import marker (`serving/_import.json`, written by `scripts/local-seed.py` and `scripts/dash-import.py` without a bucket name). Freshness is `fresh` when both files are present and no older than 36 hours, `stale` when they are older, and `missing` when a file or the store is absent. Missing or stale data is a warning on a 200 response, not a failed request.
 
-![Data health tab on 18 Nov 2026](images/nov18-ops-data-health.png)
+![Data health tab on 18 Nov 2026, after #90 and #91](images/nov18-ops-data-health.png)
 
-The screenshot is from http://127.0.0.1/hybrid.html?tab=health at about 1:05 PM PT on 18 Nov 2026, after the three PRs were merged. The tab chrome and the three backend cards rendered, but each card is `MISSING` with a 404 because the running facade image had not been rebuilt ([issue #90](https://github.com/ram290476/hybrid-cloud-dashboard/issues/90)). Direct calls to the rebuilt Python and .NET backends the same afternoon both returned HTTP 200 with `freshness: fresh`, matching counts `chart=29 stock=15 funds=5`, and 29 tickers. The old Go image returned 404 for this path.
+The screenshot is from http://127.0.0.1/hybrid.html?tab=health at about 4:34 PM PT on 18 Nov 2026 (America/Los_Angeles), after [PR #92](https://github.com/ram290476/hybrid-cloud-dashboard/pull/92) and [PR #93](https://github.com/ram290476/hybrid-cloud-dashboard/pull/93) ([issues #90](https://github.com/ram290476/hybrid-cloud-dashboard/issues/90) and [#91](https://github.com/ram290476/hybrid-cloud-dashboard/issues/91)). All three backends show `FRESH`, with matching counts `chart 29 · stock 15 · funds 5`, the same 29 tickers, and `dashboard.json` / `status.json` generated at 10:49 AM PT and 11:51 AM PT. Collector lists agree; warnings are the skipped IR jobs and FOMC odds `never_run`. Import is `not recorded` because the serving data was loaded before `serving/_import.json` was added in PR #87.
 
 ## Logs
 
@@ -52,7 +52,7 @@ When `LOKI_URL` is set (local Tilt sets it to the lgtm Service, which now also e
 
 ![Logs tab with gcp-go and TSLA filters](images/nov18-ops-logs-gcp-go-tsla.png)
 
-The screenshot is from http://127.0.0.1/hybrid.html?tab=logs&backend=gcp-go&q=TSLA&from=15m at about 1:05 PM PT on 18 Nov 2026, after a few `GET /api/v1/stock/TSLA` calls through the Gateway. The filter bar applied those values (backend `gcp-go`, range 15m, search `TSLA`). The results failed because the Gateway HTTPRoute does not send `/ops` to the facade, so `/ops/logs` returns the market dashboard HTML ([issue #91](https://github.com/ram290476/hybrid-cloud-dashboard/issues/91)). The Tilt facade forward on port 8080 is the path that will serve this API once the facade image in issue #90 builds.
+The screenshot is from http://127.0.0.1/hybrid.html?tab=logs&backend=gcp-go&q=TSLA&from=15m at about 4:34 PM PT on 18 Nov 2026 (America/Los_Angeles), after a few `GET /api/v1/stock/TSLA` calls through the Gateway. The filter bar is set to backend `gcp-go`, range 15m, and search `TSLA`. The table shows four Loki-backed `INFO` 200 lines for `/api/v1/stock/TSLA` from `gcp-go`, each with a trace id and a JSON expander. The Gateway HTTPRoute now sends `/ops` to the facade ([PR #93](https://github.com/ram290476/hybrid-cloud-dashboard/pull/93), [issue #91](https://github.com/ram290476/hybrid-cloud-dashboard/issues/91)).
 
 ## Alerts
 
@@ -67,9 +67,9 @@ The Alerts tab reuses the shared filter bar, shows a firing count on the tab, li
 
 Facade query parameters: `backend`, `from`, `to`, `q`, plus `severity` and `state`. The per-backend route reports that backend's current alerts and does not apply those filters itself; the tab talks to the facade.
 
-![Alerts tab on 18 Nov 2026](images/nov18-ops-alerts.png)
+![Alerts tab on 18 Nov 2026, after #90 and #91](images/nov18-ops-alerts.png)
 
-The screenshot is from http://127.0.0.1/hybrid.html?tab=alerts at about 1:05 PM PT on 18 Nov 2026. The shared filter bar is present (backend, range presets, search, severity, state). The results show `Alerts are not reachable (404)` because the running facade image does not yet serve this route ([issue #90](https://github.com/ram290476/hybrid-cloud-dashboard/issues/90)). Direct calls to the rebuilt Python and .NET backends the same afternoon both returned HTTP 200 with `firing: 8`. Those alerts were collector warnings (skipped IR jobs, FOMC odds `never_run`, a few overdue intervals), not stale serving data. The search input placeholder still says "Search logs" (noted on [issue #91](https://github.com/ram290476/hybrid-cloud-dashboard/issues/91)).
+The screenshot is from http://127.0.0.1/hybrid.html?tab=alerts at about 4:34 PM PT on 18 Nov 2026 (America/Los_Angeles). The tab badge shows 24 firing alerts, eight from each of `aws-python`, `azure-dotnet`, and `gcp-go`. They are collector warnings (skipped IR jobs, FOMC odds `never_run`, a few overdue intervals), not stale serving data — the stores are fresh. The search placeholder now says "Search alerts" ([PR #93](https://github.com/ram290476/hybrid-cloud-dashboard/pull/93)). Facade filters work: `?backend=aws-python&from=7d&q=skipped` returns the four skipped-collector rows, and `?backend=azure-dotnet&from=24h&q=stale` returns none.
 
 ## Related pages
 

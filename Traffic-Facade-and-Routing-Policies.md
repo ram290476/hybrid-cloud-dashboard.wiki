@@ -18,7 +18,7 @@ Code: [`facade/`](https://github.com/ram290476/hybrid-cloud-dashboard/tree/curso
 | `POST /api/v1/facade/rollout` | `{"backend": "...", "active": true}` sets the rollout-in-progress flag for one environment |
 | `/api/v1/facade/data-health/{name}` | One backend's serving-store freshness and collector report (PR #87) |
 | `/api/v1/alerts` | Fanned-out backend alerts plus facade health, disagreement, and audit-derived alerts (PR #89) |
-| `/ops/logs` | Filtered request logs from Loki or the facade's own record (PR #88). The local Gateway HTTPRoute does not yet send `/ops` to the facade; see [issue #91](https://github.com/ram290476/hybrid-cloud-dashboard/issues/91) |
+| `/ops/logs` | Filtered request logs from Loki or the facade's own record (PR #88). The local Gateway HTTPRoute sends PathPrefix `/ops` to the facade (PR #93, [issue #91](https://github.com/ram290476/hybrid-cloud-dashboard/issues/91)) |
 | `/api/*` | Proxied to a backend |
 | anything else | Static files from `FRONTEND_DIR` when set |
 
