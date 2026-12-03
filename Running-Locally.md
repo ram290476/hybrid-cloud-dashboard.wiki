@@ -163,6 +163,10 @@ export AWS_REGION=<bucket region>
 ```
 
 
+### 4c. Investor-dashboard collectors
+
+`make collect-seed`, `make collect-sync-dry-run`, and `make collect NAME=daily-prices` talk to context `kind-hcd`. They use the image already on `cronjob/invdash-sync` (the Tilt tag after `tilt up`, or `localhost:5001/hcd-data-jobs:dev` after `make deploy`, which loads that tag with `kind load docker-image --name hcd`). A missing `NAME` prints a usage line and does not run `make test`. Tracked as [issue #102](https://github.com/ram290476/hybrid-cloud-dashboard/issues/102) and [PR #103](https://github.com/ram290476/hybrid-cloud-dashboard/pull/103).
+
 ### 5. Open the pages
 
 | URL | Page |
